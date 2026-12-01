@@ -35,8 +35,8 @@ function part(b, f, kind, lx, ly, lz, lw, lh, ld) {
 
 // Cabinets set in lineups: their contact shadow is soft only front-to-back,
 // so neighbours tile into one continuous shadow under the row.
-const LINEUP = new Set(["rack", "swgr", "mv_gear", "ups", "battery"]);
-const STANDALONE = new Set(["pdu", "cdu", "fanwall", "genset", "unit_xfmr", "mv_xfmr", "tower", "dry_cooler", "control_bldg", "column"]);
+const LINEUP = new Set(["rack", "swgr", "mv_gear", "ups", "battery", "tank"]);
+const STANDALONE = new Set(["pdu", "cdu", "fanwall", "crah", "genset", "unit_xfmr", "mv_xfmr", "tower", "dry_cooler", "control_bldg", "column"]);
 
 function details(model) {
   const out = [];
@@ -140,12 +140,40 @@ function details(model) {
         }
         break;
       }
+      case "crah": {
+        // Return-air grille set into the roof, a handle on each of the three
+        // front panels, a nameplate, and a dark plinth line at the base.
+        push(part(b, f, "d_black", 0, f.H + 0.004, 0, f.W - 0.08, 0.008, f.D - 0.08));
+        for (const u of [-1, 0, 1]) push(part(b, f, "d_chrome", u * f.W / 3 + f.W / 6 - 0.1, f.H * 0.5, f.D / 2 + 0.02, 0.03, 0.24, 0.04));
+        push(part(b, f, "d_plate", f.W * 0.3, f.H * 0.86, f.D / 2 + 0.006, f.W * 0.16, 0.05, 0.012));
+        push(part(b, f, "d_black", 0, 0.04, f.D / 2 + 0.004, f.W, 0.08, 0.01));
+        break;
+      }
+      case "tank": {
+        // Lid: shut and flush, or hinged up at the back with the coolant and
+        // the server tops showing. Hoses from the back drop to the loop.
+        if (b.open) {
+          push(part(b, f, "d_lid", 0, f.H + f.D / 2 - 0.02, -f.D / 2 + 0.02, f.W - 0.04, f.D - 0.04, 0.04));
+          push(part(b, f, "d_blades", 0, f.H - 0.16, 0.02, f.W - 0.2, 0.02, f.D - 0.24));
+          push(part(b, f, "d_fluid", 0, f.H - 0.07, 0, f.W - 0.08, 0.01, f.D - 0.08));
+          push(part(b, f, "d_rim", 0, f.H + 0.015, f.D / 2 - 0.03, f.W, 0.03, 0.06));
+          push(part(b, f, "d_rim", 0, f.H + 0.015, -f.D / 2 + 0.03, f.W, 0.03, 0.06));
+          push(part(b, f, "d_rim", -f.W / 2 + 0.03, f.H + 0.015, 0, 0.06, 0.03, f.D));
+          push(part(b, f, "d_rim", f.W / 2 - 0.03, f.H + 0.015, 0, 0.06, 0.03, f.D));
+        } else {
+          push(part(b, f, "d_chrome", 0, f.H + 0.03, f.D / 2 - 0.08, 0.5, 0.025, 0.03));
+        }
+        push(part(b, f, "d_pipe_b", -f.W * 0.3, 0.3, -f.D / 2 - 0.12, 0.08, 0.08, 0.24));
+        push(part(b, f, "d_pipe_r", -f.W * 0.3 + 0.2, 0.3, -f.D / 2 - 0.12, 0.08, 0.08, 0.24));
+        break;
+      }
       default: break;
     }
 
     // Contact shadow on the slab, so equipment sits on the floor instead of
     // floating on it. Lineups get a front-to-back falloff that tiles along the row.
-    const onFloor = Math.abs(b.y - b.h / 2) < 0.05;
+    const ground = H.WALK.groundAt ? H.WALK.groundAt(model, b.x, b.z) : 0;
+    const onFloor = Math.abs(b.y - b.h / 2 - ground) < 0.05;
     if (onFloor && LINEUP.has(b.kind)) {
       push(part(b, f, "d_shadow_strip", 0, 0.012, 0, f.W, 0.002, f.D + 0.7));
     } else if (onFloor && STANDALONE.has(b.kind)) {
@@ -171,6 +199,12 @@ const DETAIL_KIND = {
   d_bed_z:        { m: ["cable_z"] },
   d_bed_x:        { m: ["cable_x"] },
   d_alu:          { m: ["alu"] },
+  d_lid:          { m: ["tank_lid"], cast: true },
+  d_rim:          { m: ["tank_side"] },
+  d_blades:       { m: ["blades"] },
+  d_fluid:        { m: ["fluid"], receive: false },
+  d_pipe_b:       { m: ["pipe_blue"] },
+  d_pipe_r:       { m: ["pipe_red"] },
   d_shadow_strip: { m: ["shadow_strip"], receive: false, decal: true },
   d_shadow_soft:  { m: ["shadow_soft"], receive: false, decal: true }
 };

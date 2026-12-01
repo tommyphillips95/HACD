@@ -40,7 +40,21 @@
     tower_cell_mw:       conv(4, "MW", [3, 6], "Heat rejected per cooling tower cell."),
     dry_cooler_mw:       conv(1.2, "MW", [0.8, 1.6], "Heat rejected per adiabatic dry cooler."),
     liquid_cooling_kw:   conv(30, "kW/rack", [25, 40], "Above this rack density, rows get CDUs for direct-to-chip liquid."),
-    working_clear_m:     conv(1.5, "m", [1.2, 1.8], "Clear space in front of gear (NEC 110.26 is the floor).")
+    working_clear_m:     conv(1.5, "m", [1.2, 1.8], "Clear space in front of gear (NEC 110.26 is the floor)."),
+    // Hall layout options you can switch in the walkthrough. None feeds a run.
+    raised_floor_m:      conv(0.6, "m", [0.45, 1.2], "Finished access-floor height above the slab (24 in plenum)."),
+    floor_tile_m:        conv(0.6, "m", [0.6, 0.61], "Access-floor tile, 600 mm (24 in) square; rows sit on the tile grid."),
+    ramp_slope:          conv(0.083, "", [0.05, 0.083], "Ramp up to the access floor, 1:12 max running slope (ADA 405.2)."),
+    crah_kw:             conv(200, "kW", [100, 250], "Net sensible capacity of one chilled-water CRAH."),
+    crah_w_m:            conv(2.5, "m", [1.8, 3.0], "Large downflow chilled-water CRAH, width along the wall."),
+    crah_d_m:            conv(0.9, "m", [0.85, 1.0], "CRAH depth."),
+    crah_h_m:            conv(2.0, "m", [1.95, 2.1], "CRAH height above its floor."),
+    liquid_capture_frac: conv(0.75, "", [0.6, 0.85], "Share of rack heat direct-to-chip liquid takes; the rest is air the CRAHs carry."),
+    tank_kw:             conv(100, "kW", [50, 200], "IT load per single-phase immersion tank."),
+    tank_l_m:            conv(2.6, "m", [2.2, 3.0], "Immersion tank length along the row; servers stand side by side in it."),
+    tank_w_m:            conv(1.2, "m", [0.9, 1.5], "Immersion tank width."),
+    tank_h_m:            conv(1.2, "m", [1.0, 1.4], "Immersion tank height to the lid."),
+    tank_aisle_m:        conv(1.8, "m", [1.5, 2.4], "Service aisle on the lift side, room for a server lift.")
   };
 
   function C(key) { return CONVENTIONS[key].value; }
@@ -60,6 +74,9 @@
     this.fixtures = [];
     this.zones = [];
     this.spawns = [];
+    this.floors = [];   // raised walking surfaces: {x0, z0, x1, z1, y}
+    this.ramps = [];    // sloped ones along x: {x0, z0, x1, z1, y0 at x0, y1 at x1}
+    this.base = 0;      // floor level floorBox stands things on
   }
 
   Builder.prototype.box = function (kind, x, y, z, w, h, d, extra) {
@@ -69,9 +86,9 @@
     return b;
   };
 
-  // A box resting on the floor at y = 0.
+  // A box resting on the floor (the slab, or the access floor when raised).
   Builder.prototype.floorBox = function (kind, x, z, w, h, d, extra) {
-    return this.box(kind, x, h / 2, z, w, h, d, extra);
+    return this.box(kind, x, this.base + h / 2, z, w, h, d, extra);
   };
 
   // A wall along x or z between two points, with door openings cut out.
@@ -126,9 +143,20 @@
 
   // ---- the data center -----------------------------------------------------
 
-  function dataCenter(feas) {
+  // Hall layout options. Immersion tanks sit on the slab, so they ignore a
+  // raised floor rather than stand a tonne of fluid on access-floor pedestals.
+  var LAYOUTS = { floor: ["slab", "raised"], cooling: ["fanwall", "crah", "immersion"] };
+  function layoutOf(opts) {
+    var o = opts || {};
+    var cooling = LAYOUTS.cooling.indexOf(o.cooling) >= 0 ? o.cooling : "fanwall";
+    var floor = o.floor === "raised" && cooling !== "immersion" ? "raised" : "slab";
+    return { floor: floor, cooling: cooling };
+  }
+
+  function dataCenter(feas, opts) {
     var s = feas.site, d = feas.d;
     var b = new Builder();
+    var layout = layoutOf(opts);
 
     var halls = d["space.hall_count"].value;
     var hallSf = d["space.hall_sf"].value / halls;
@@ -187,6 +215,22 @@
       ["power.facility_mw", "cooling.dry_cooling"], "Facility heat over unit rating, N+1.");
 
     var liquid = s.demand.rack_kw >= C("liquid_cooling_kw");
+
+    // In-hall cooling for the layout options. CRAHs carry the air side only:
+    // all of it on air-cooled racks, what direct-to-chip leaves behind on liquid.
+    var roomKw = mwPerRoom * 1000;
+    var airKw = layout.cooling === "immersion" ? 0 : roomKw * (liquid ? 1 - C("liquid_capture_frac") : 1);
+    var crahN = Math.ceil(airKw / C("crah_kw"));
+    var crahPerRoom = crahN + 1;
+    var tanksPerRoom = Math.ceil(roomKw / C("tank_kw"));
+    if (layout.cooling === "crah") {
+      counts.crah = count(crahPerRoom * roomsPerHall * halls, "CRAH units", ["demand.target_mw", "demand.rack_kw"],
+        crahN + " working + 1 per data hall, " + C("crah_kw") + " kW units on " + Math.round(airKw) + " kW of air-side heat.");
+    }
+    if (layout.cooling === "immersion") {
+      counts.tanks = count(tanksPerRoom * roomsPerHall * halls, "immersion tanks", ["demand.target_mw"],
+        "Data hall IT load over " + C("tank_kw") + " kW per tank (layout option).");
+    }
 
     // ---- campus arrangement ----
     var genRowD = 14, xfmrRowD = 6, coolRowD = dry ? 10 : 9;
@@ -260,7 +304,9 @@
         racksHere: Math.round(racksTotal * (hIdx + 1) / halls) - Math.round(racksTotal * hIdx / halls),
         upsPerRoom: upsPerRoom, swgrPerRoom: swgrPerRoom, redundancy: redundancy, liquid: liquid, rackKw: s.demand.rack_kw,
         gens: gensPerHall, unitSubs: unitSubsPerHall, dry: dry, coolUnits: coolUnitsPerHall, coolRowD: coolRowD,
-        xfmrRowD: xfmrRowD, genRowD: genRowD, hIdx: hIdx
+        xfmrRowD: xfmrRowD, genRowD: genRowD, hIdx: hIdx,
+        floor: layout.floor, cooling: layout.cooling, fl: layout.floor === "raised" ? C("raised_floor_m") : 0,
+        crahN: crahN, crahPerRoom: crahPerRoom, airKw: airKw, tanksPerRoom: tanksPerRoom
       }, counts);
       // Module road along x, south of the generator yard.
       b.box("road", bx + W / 2, 0.02, bz + D + 4 + xfmrRowD + 4 + genRowD + 8, W + gapX, 0.04, 10, {});
@@ -279,6 +325,9 @@
       hall: { w: r3(W), d: r3(D), rooms: roomsPerHall, room_w: r3(roomW), hall_d: r3(hallD), gallery_d: r3(galleryD), elec_d: r3(elecD), wall_h: wallH },
       liquid: liquid,
       cooling: dry ? "dry" : "evaporative",
+      layout: layout,
+      floors: b.floors,
+      ramps: b.ramps,
       counts: counts,
       conventions: CONVENTIONS,
       boxes: b.boxes,
@@ -340,12 +389,31 @@
     b.spawn(o.tag + "-corridor", o.tag + " corridor", bx + 4, (zCor0 + zCor1) / 2, -Math.PI / 2);
     fixturesAlong(b, bx + 3, bx + W - 3, (zCor0 + zCor1) / 2, H_ - 0.6, 6, "x");
 
+    // Raised access floor over the galleries and data halls. Each hall door
+    // opens onto a landing in the corridor with a 1:12 ramp down to the slab.
+    if (o.fl > 0) {
+      b.floors.push({ x0: r3(bx), z0: r3(zGal0), x1: r3(bx + W), z1: r3(zHall1 + inner / 2), y: o.fl });
+      var bandZ0 = zCor0 + inner / 2, bandZ1 = zCor0 + 2.0, rampL = o.fl / C("ramp_slope"), railH = 1.07;
+      for (r = 0; r < o.rooms; r++) {
+        var dX = bx + (r + 0.5) * o.roomW;
+        var lx0 = dX - 1.5, lx1 = dX + 1.5, rEnd = lx1 + rampL;
+        b.box("landing", dX, o.fl / 2, (bandZ0 + bandZ1) / 2, 3, o.fl, bandZ1 - bandZ0, {});
+        b.floors.push({ x0: r3(lx0), z0: r3(zCor0 - inner / 2), x1: r3(lx1), z1: r3(bandZ1), y: o.fl });
+        b.ramps.push({ x0: r3(lx1), z0: r3(bandZ0), x1: r3(rEnd), z1: r3(bandZ1), y0: o.fl, y1: 0, landing: r3(lx0) });
+        // Guard rails on the landing's open end and the ramp's corridor side.
+        b.box("guard", lx0 - 0.03, (o.fl + railH) / 2, (bandZ0 + bandZ1) / 2, 0.06, o.fl + railH, bandZ1 - bandZ0, { solid: true });
+        b.box("guard", (lx0 - 0.06 + rEnd - 0.6) / 2, (o.fl + railH) / 2, bandZ1 + 0.03, rEnd - 0.6 - lx0 + 0.06, o.fl + railH, 0.06, { solid: true });
+      }
+    }
+
     for (r = 0; r < o.rooms; r++) {
       var rx0 = bx + r * o.roomW, rx1 = rx0 + o.roomW;
       var roomTag = o.tag + "-H" + (r + 1);
       var racksRoom = Math.round(o.racksHere * (r + 1) / o.rooms) - Math.round(o.racksHere * r / o.rooms);
+      b.base = o.fl;
       dataHall(b, o, roomTag, rx0, rx1, zHall0, zHall1, racksRoom);
       gallery(b, o, o.tag + "-M" + (r + 1), rx0, rx1, zGal0, zGal1);
+      b.base = 0;
       electricalRoom(b, o, o.tag + "-E" + (r + 1), rx0, rx1, zEl0, zEl1);
     }
 
@@ -421,82 +489,215 @@
   }
 
   function dataHall(b, o, tag, x0, x1, z0, z1, racks) {
-    var H_ = o.wallH;
+    var H_ = o.wallH, fl = o.fl, tile = C("floor_tile_m");
     var rw = C("rack_w_m"), rd = C("rack_d_m"), rh = C("rack_h_m"), hot = C("hot_aisle_m");
     var margin = 4;
     var availW = x1 - x0 - 2 * margin, availD = z1 - z0 - 2 * margin - (o.liquid ? 2.4 : 0);
-    var plan = rowPlan(racks, availW, availD);
+    var immersion = o.cooling === "immersion";
+    var plan = immersion ? tankPlan(o.tanksPerRoom, availW, availD) : rowPlan(racks, availW, availD);
     var bx0 = (x0 + x1) / 2 - plan.blockW / 2;
-    var bz0 = (z0 + z1) / 2 - plan.blockD / 2 + (o.liquid ? 1.2 : 0);
-    var placed = 0, rowN = 0;
+    var bz0 = (z0 + z1) / 2 - plan.blockD / 2 + (o.liquid && !immersion ? 1.2 : 0);
+    // On an access floor the rows sit on the tile grid.
+    if (fl > 0) { bx0 = Math.round(bx0 / tile) * tile; bz0 = Math.round(bz0 / tile) * tile; }
+    var placed = 0, rowN = 0, units = 0, keep = [];
+    var feeds = o.redundancy === "2N" ? 2 : 1;
+    var perf = [];   // cold-aisle tile strips in front of rack fronts: [x0, x1]
 
-    for (var p = 0; p < plan.pairs && placed < racks; p++) {
-      var px = bx0 + p * plan.pitch;           // west row's west face
-      var hotX = px + rd + hot / 2;            // hot aisle centreline
-      for (var side = 0; side < 2 && placed < racks; side++) {
-        var cx = side === 0 ? px + rd / 2 : px + rd + hot + rd / 2;
-        // Racks face away from the hot aisle: west row faces -x (rot 3), east row +x (rot 1).
-        var rot = side === 0 ? 3 : 1;
-        var inRow = Math.min(plan.perRow, racks - placed);
-        rowN++;
-        for (var k = 0; k < inRow; k++) {
-          b.floorBox("rack", cx, bz0 + (k + 0.5) * rw, rd, rh, rw, { solid: true, rot: rot, room: tag, row: rowN });
+    if (immersion) {
+      // Tanks in back-to-back pairs of rows, long side to the service aisle like
+      // a chest freezer: servers lift out on the aisle side, coolant piping runs
+      // in the gap behind. One CDU at the end of each row.
+      var L = C("tank_l_m"), tw = C("tank_w_m"), th = C("tank_h_m");
+      for (var tp = 0; tp < plan.pairs && units < o.tanksPerRoom; tp++) {
+        var tx = bx0 + tp * plan.pitch;
+        for (var ts = 0; ts < 2 && units < o.tanksPerRoom; ts++) {
+          var tcx = ts === 0 ? tx + tw / 2 : tx + tw + plan.gap + tw / 2;
+          var trot = ts === 0 ? 3 : 1;
+          var inTankRow = Math.min(plan.perRow, o.tanksPerRoom - units);
+          rowN++;
+          for (var tk = 0; tk < inTankRow; tk++) {
+            b.floorBox("tank", tcx, bz0 + (tk + 0.5) * plan.tankPitch, tw, th, L, { solid: true, rot: trot, room: tag, row: rowN, open: (tk * 7 + rowN * 3) % 5 === 0 });
+          }
+          units += inTankRow;
+          var tLen = inTankRow * plan.tankPitch;
+          for (var tf = 0; tf < feeds; tf++) {
+            b.box("busway", tcx + (tf === 0 ? -0.15 : 0.15), 3.6 + tf * 0.25, bz0 + tLen / 2, 0.14, 0.2, tLen + 1.2, { feed: tf === 0 ? "A" : "B" });
+          }
+          b.box("tray", tcx, 4.3, bz0 + tLen / 2, 0.6, 0.1, tLen + 1.2, {});
+          for (tk = 0; tk < inTankRow; tk += 2) b.box("tapbox", tcx, 3.25, bz0 + (tk + 0.5) * plan.tankPitch, 0.22, 0.3, 0.24, {});
+          b.floorBox("cdu", tcx, bz0 - 1.0, tw, 2.0, 1.2, { solid: true, room: tag });
+          b.floorBox("pdu", tcx, bz0 + tLen + 0.6, tw, 2.0, 0.8, { solid: true, room: tag });
         }
-        placed += inRow;
-        var rowLen = inRow * rw;
-        // Overhead busway runs above each row; 2N gets an A and a B feed.
-        var feeds = o.redundancy === "2N" ? 2 : 1;
-        for (var f = 0; f < feeds; f++) {
-          b.box("busway", cx + (f === 0 ? -0.15 : 0.15), rh + 0.9 + f * 0.25, bz0 + rowLen / 2, 0.14, 0.2, rowLen + 1.2, { feed: f === 0 ? "A" : "B" });
+        // Coolant supply and return in the gap between the two rows.
+        var gx = tx + tw + plan.gap / 2, pLen = plan.perRow * plan.tankPitch;
+        b.box("pipe_cw", gx - 0.12, 0.35, bz0 + pLen / 2 - 0.5, 0.16, 0.16, pLen + 1, {});
+        b.box("pipe_hw", gx + 0.12, 0.35, bz0 + pLen / 2 - 0.5, 0.16, 0.16, pLen + 1, {});
+        // Server lift: a monorail hoist beam over each service aisle.
+        for (var side = 0; side < 2; side++) {
+          var ax = side === 0 ? tx - plan.aisle / 2 : tx + 2 * tw + plan.gap + plan.aisle / 2;
+          if (side === 0 && tp > 0) continue;   // the pair to the west already hung it
+          b.box("hoist_beam", ax, 4.9, bz0 + pLen / 2, 0.2, 0.3, pLen + 2, {});
+          b.box("hoist", ax, 4.55, bz0 + pLen * ((tp + side) % 3 + 1) / 4, 0.35, 0.4, 0.45, {});
         }
-        b.box("tray", cx, rh + 1.7, bz0 + rowLen / 2, 0.6, 0.1, rowLen + 1.2, {});
-        b.box("fiber_tray", cx + (side === 0 ? -0.35 : 0.35), rh + 2.05, bz0 + rowLen / 2, 0.3, 0.1, rowLen + 1.2, {});
-        // Busway tap-off boxes, one per two racks.
-        for (k = 0; k < inRow; k += 2) b.box("tapbox", cx, rh + 0.55, bz0 + (k + 0.5) * rw, 0.22, 0.3, 0.24, {});
-        // Row-end PDU / RPP cabinet on the corridor side.
-        b.floorBox("pdu", cx, bz0 + rowLen + 0.6, rd, 2.0, 0.8, { solid: true, room: tag });
-        if (o.liquid) b.floorBox("cdu", cx, bz0 - 1.0, rd, 2.0, 1.2, { solid: true, room: tag });
       }
-      // Hot aisle containment: roof panel and end doors, between the two rows of this pair.
-      var pairLen = plan.perRow * rw;
-      b.box("containment", hotX, rh + 0.05, bz0 + pairLen / 2, hot + 0.02, 0.06, pairLen, {});
-      b.box("containment_door", hotX, rh / 2, bz0 - 0.03, hot, rh, 0.05, { solid: true });
-      b.box("containment_door", hotX, rh / 2, bz0 + pairLen + 0.03, hot, rh, 0.05, { solid: true });
-      b.box("chimney", hotX, (rh + H_ - 0.6) / 2 + 0.1, bz0 + pairLen / 2, hot, H_ - 0.6 - rh, pairLen, { open: true });
+      placed = 0;
+    } else {
+      for (var p = 0; p < plan.pairs && placed < racks; p++) {
+        var px = bx0 + p * plan.pitch;           // west row's west face
+        var hotX = px + rd + hot / 2;            // hot aisle centreline
+        for (side = 0; side < 2 && placed < racks; side++) {
+          var cx = side === 0 ? px + rd / 2 : px + rd + hot + rd / 2;
+          // Racks face away from the hot aisle: west row faces -x (rot 3), east row +x (rot 1).
+          var rot = side === 0 ? 3 : 1;
+          var inRow = Math.min(plan.perRow, racks - placed);
+          rowN++;
+          for (var k = 0; k < inRow; k++) {
+            b.floorBox("rack", cx, bz0 + (k + 0.5) * rw, rd, rh, rw, { solid: true, rot: rot, room: tag, row: rowN });
+          }
+          placed += inRow;
+          var rowLen = inRow * rw;
+          // Overhead busway runs above each row; 2N gets an A and a B feed.
+          for (var f = 0; f < feeds; f++) {
+            b.box("busway", cx + (f === 0 ? -0.15 : 0.15), fl + rh + 0.9 + f * 0.25, bz0 + rowLen / 2, 0.14, 0.2, rowLen + 1.2, { feed: f === 0 ? "A" : "B" });
+          }
+          b.box("tray", cx, fl + rh + 1.7, bz0 + rowLen / 2, 0.6, 0.1, rowLen + 1.2, {});
+          b.box("fiber_tray", cx + (side === 0 ? -0.35 : 0.35), fl + rh + 2.05, bz0 + rowLen / 2, 0.3, 0.1, rowLen + 1.2, {});
+          // Busway tap-off boxes, one per two racks.
+          for (k = 0; k < inRow; k += 2) b.box("tapbox", cx, fl + rh + 0.55, bz0 + (k + 0.5) * rw, 0.22, 0.3, 0.24, {});
+          // Row-end PDU / RPP cabinet on the corridor side.
+          b.floorBox("pdu", cx, bz0 + rowLen + 0.6, rd, 2.0, 0.8, { solid: true, room: tag });
+          if (o.liquid) b.floorBox("cdu", cx, bz0 - 1.0, rd, 2.0, 1.2, { solid: true, room: tag });
+          // Perforated tiles: the tile row in front of this row's racks.
+          perf.push(side === 0 ? [px - tile, px, rowLen] : [px + 2 * rd + hot, px + 2 * rd + hot + tile, rowLen]);
+        }
+        // Hot aisle containment: roof panel and end doors, between the two rows of this pair.
+        var pairLen = plan.perRow * rw;
+        b.box("containment", hotX, fl + rh + 0.05, bz0 + pairLen / 2, hot + 0.02, 0.06, pairLen, {});
+        b.box("containment_door", hotX, fl + rh / 2, bz0 - 0.03, hot, rh, 0.05, { solid: true });
+        b.box("containment_door", hotX, fl + rh / 2, bz0 + pairLen + 0.03, hot, rh, 0.05, { solid: true });
+        b.box("chimney", hotX, (fl + rh + H_ - 0.6) / 2 + 0.1, bz0 + pairLen / 2, hot, H_ - 0.6 - rh - fl, pairLen, { open: true });
+      }
+    }
+
+    // CRAH units along the gallery wall and both side walls, facing into the
+    // hall, with service clearance in front. Downflow onto the access floor
+    // when raised; on the slab they blow straight into the room.
+    var crahFit = 0;
+    if (o.cooling === "crah") {
+      var cw = C("crah_w_m"), cd = C("crah_d_m"), ch = C("crah_h_m"), cp = cw + 0.6, wallIn = 0.125;
+      var slots = [];
+      var nS = Math.floor((x1 - 1.5 - (x0 + 5.5)) / cp);
+      for (var i = 0; i < nS; i++) slots.push({ x: x0 + 5.5 + (i + 0.5) * cp, z: z0 + wallIn + cd / 2 + 0.05, rot: 0 });
+      var nW = Math.floor((z1 - 6 - (z0 + 2.5)) / cp);
+      for (i = 0; i < nW; i++) {
+        var sz = z0 + 2.5 + (i + 0.5) * cp;
+        slots.push({ x: x0 + wallIn + cd / 2 + 0.05, z: sz, rot: 1 });
+        slots.push({ x: x1 - wallIn - cd / 2 - 0.05, z: sz, rot: 3 });
+      }
+      // Spread the units evenly over the slots, so a short count still rings the room.
+      var need = o.crahPerRoom;
+      crahFit = Math.min(need, slots.length);
+      for (i = 0; i < crahFit; i++) {
+        var sl = slots[Math.floor((i + 0.5) * slots.length / crahFit)];
+        var along = sl.rot === 0;
+        b.floorBox("crah", sl.x, sl.z, along ? cw : cd, ch, along ? cd : cw, { solid: true, rot: sl.rot, room: tag });
+      }
+      var strip = cd + 1.5;
+      keep.push({ x0: x0, x1: x1, z0: z0, z1: z0 + strip + 0.2 },
+        { x0: x0, x1: x0 + strip + 0.2, z0: z0, z1: z1 - 5 },
+        { x0: x1 - strip - 0.2, x1: x1, z0: z0, z1: z1 - 5 });
     }
 
     // Cold-aisle and perimeter lighting over the hall.
     for (var lx = x0 + 2.5; lx < x1 - 2; lx += 4.5) fixturesAlong(b, z0 + 2, z1 - 2, lx, H_ - 0.9, 5, "z");
     // Floor safety striping at the perimeter of the rack block.
-    b.box("stripe_y", (x0 + x1) / 2, 0.025, bz0 - (o.liquid ? 2.3 : 1.0), plan.blockW + 2, 0.005, 0.1, {});
-    b.box("stripe_y", (x0 + x1) / 2, 0.025, bz0 + plan.blockD + 1.4, plan.blockW + 2, 0.005, 0.1, {});
+    var southPad = o.liquid || immersion ? 2.3 : 1.0;
+    b.box("stripe_y", (x0 + x1) / 2, fl + 0.025, bz0 - southPad, plan.blockW + 2, 0.005, 0.1, {});
+    b.box("stripe_y", (x0 + x1) / 2, fl + 0.025, bz0 + plan.blockD + 1.4, plan.blockW + 2, 0.005, 0.1, {});
+
+    // The access floor: a tile layer over the plenum with one tile lifted near
+    // the way in, fenced off, so you can see the pedestals and the cable below.
+    var spX = bx0 - 2.2, spZ = bz0 + plan.blockD + 2.2, midX = (x0 + x1) / 2;
+    if (fl > 0) {
+      var hx = bx0 - 3 * tile, hz = bz0 + Math.floor(plan.blockD / tile - 3) * tile, t = 0.04, ty = fl - t / 2;
+      b.box("access_floor", (x0 + x1) / 2, ty, (z0 + hz) / 2, x1 - x0, t, hz - z0, {});
+      b.box("access_floor", (x0 + x1) / 2, ty, (hz + tile + z1) / 2, x1 - x0, t, z1 - hz - tile, {});
+      b.box("access_floor", (x0 + hx) / 2, ty, hz + tile / 2, hx - x0, t, tile, {});
+      b.box("access_floor", (hx + tile + x1) / 2, ty, hz + tile / 2, x1 - hx - tile, t, tile, {});
+      [[0, 0], [1, 0], [0, 1], [1, 1]].forEach(function (c) {
+        b.box("pedestal", hx + c[0] * tile, (fl - t) / 2, hz + c[1] * tile, 0.06, fl - t, 0.06, {});
+      });
+      b.box("stringer", hx + tile / 2, fl - t - 0.02, hz, tile, 0.04, 0.03, {});
+      b.box("stringer", hx + tile / 2, fl - t - 0.02, hz + tile, tile, 0.04, 0.03, {});
+      b.box("underfloor_tray", hx + tile * 0.55, 0.22, (z0 + z1) / 2, 0.3, 0.06, z1 - z0 - 1, {});
+      b.box("access_tile", hx - tile / 2 - 0.05, fl + 0.016, hz + tile / 2, tile, 0.032, tile, {});
+      [[-1.05, -0.08], [0.68, -0.08], [-1.05, 0.68], [0.68, 0.68]].forEach(function (c) {
+        b.box("safety_post", hx + c[0], fl + 0.45, hz + c[1], 0.07, 0.9, 0.07, {});
+      });
+      b.box("tile_guard", hx - 0.18, fl + 0.45, hz + 0.3, 1.8, 0.9, 0.8, { solid: true });
+      keep.push({ x0: hx - 1.5, x1: hx + 1.2, z0: hz - 0.6, z1: hz + 1.2 });
+      perf.forEach(function (pf) {
+        b.box("perf_tile", (pf[0] + pf[1]) / 2, fl + 0.002, bz0 + pf[2] / 2, pf[1] - pf[0], 0.004, pf[2], {});
+      });
+    }
+
     // Structural columns on the 30 ft grid, clear of the rack block.
     // Kept clear: the rack block, the door from the gallery, the door from
     // the corridor, and the spot a visitor starts on.
-    var spX = bx0 - 2.2, spZ = bz0 + plan.blockD + 2.2, midX = (x0 + x1) / 2;
     columns(b, x0, x1, z0, z1, H_, [
-      { x0: bx0 - 1.0, x1: bx0 + plan.blockW + 1.0, z0: bz0 - (o.liquid ? 2.6 : 1.2), z1: bz0 + plan.blockD + 1.6 },
+      { x0: bx0 - (immersion ? plan.aisle : 1.0), x1: bx0 + plan.blockW + (immersion ? plan.aisle : 1.0), z0: bz0 - southPad - 0.3, z1: bz0 + plan.blockD + 1.6 },
       { x0: x0 + 1.0, x1: x0 + 5.0, z0: z0 - 1, z1: z0 + 3.0 },
       { x0: midX - 2.8, x1: midX + 2.8, z0: z1 - 3.5, z1: z1 + 1 },
       { x0: spX - 1.5, x1: spX + 1.5, z0: spZ - 1.5, z1: spZ + 1.5 }
-    ]);
+    ].concat(keep));
     // Roof joists overhead.
     for (var jx = x0 + 1.5; jx < x1; jx += 3) b.box("joist", jx, H_ - 0.35, (z0 + z1) / 2, 0.12, 0.6, z1 - z0, {});
     b.sign("DATA HALL " + tag, (x0 + x1) / 2, 4.2, z1 - 0.15, 2, 5);
 
+    var cooling = immersion ? "Single-phase immersion, " + units + " tanks"
+      : o.cooling === "crah" ? crahFit + " CRAH units" + (crahFit < o.crahPerRoom ? " of " + o.crahPerRoom + " needed fit the walls" : " (" + o.crahN + " + 1)") + (o.liquid ? " + direct-to-chip CDUs" : "")
+      : (o.liquid ? "Fan wall + direct-to-chip CDUs" : "Fan wall, hot aisle containment");
+    var facts = [["IT load", H.fmt(o.mwPerRoom, "MW", 1)],
+      immersion ? ["Tanks", units + " at " + C("tank_kw") + " kW"] : ["Racks", placed + " at " + o.rackKw + " kW"],
+      immersion ? ["Rows", rowN + " in " + Math.ceil(rowN / 2) + " back-to-back pairs"] : ["Rows", rowN + " in " + Math.ceil(rowN / 2) + " contained pairs"],
+      ["Cooling", cooling],
+      ["Floor", fl > 0 ? Math.round(fl * 1000) + " mm access floor, perforated tiles in cold aisles" : "Sealed slab"],
+      ["Busway", o.redundancy === "2N" ? "A + B feeds per row" : "One feed per row"]];
     b.zone({ id: tag, name: "Data hall " + tag, kind: "data_hall", building: o.tag, x0: x0, z0: z0, x1: x1, z1: z1,
-      racks: placed, rows: rowN, overflow: !!plan.overflow,
-      facts: [["IT load", H.fmt(o.mwPerRoom, "MW", 1)], ["Racks", placed + " at " + o.rackKw + " kW"], ["Rows", rowN + " in " + Math.ceil(rowN / 2) + " contained pairs"],
-        ["Cooling", (o.liquid ? "Fan wall + direct-to-chip CDUs" : "Fan wall, hot aisle containment")], ["Busway", o.redundancy === "2N" ? "A + B feeds per row" : "One feed per row"]],
-      counts: ["racks"] });
-    b.spawn(tag, "Data hall " + tag, spX, spZ, -Math.PI / 4);
+      racks: placed, tanks: units, crah: crahFit, rows: rowN, overflow: !!plan.overflow,
+      facts: facts, counts: [immersion ? "tanks" : "racks"].concat(o.cooling === "crah" ? ["crah"] : []) });
+    b.spawn(tag, "Data hall " + tag, spX, spZ, -Math.PI / 4, fl > 0 ? 1.7 + fl : undefined);
+  }
+
+  // Immersion tanks: pairs of rows back to back across a piping gap, with a
+  // service aisle between pairs. Tanks stand end to end along each row.
+  function tankPlan(tanks, availW, availD) {
+    var L = C("tank_l_m"), tw = C("tank_w_m"), aisle = C("tank_aisle_m"), gap = 0.6, tankPitch = L + 0.15;
+    var pitch = 2 * tw + gap + aisle;
+    var maxPairs = Math.max(1, Math.floor((availW + aisle) / pitch));
+    var maxPerRow = Math.max(1, Math.floor(availD / tankPitch));
+    var best = null;
+    for (var p = 1; p <= maxPairs; p++) {
+      var perRow = Math.ceil(tanks / (2 * p));
+      if (perRow > maxPerRow) continue;
+      var blockW = p * pitch - aisle, blockD = perRow * tankPitch;
+      var score = Math.abs(Math.log((blockD / blockW) / (availD / availW)));
+      if (!best || score < best.score) best = { pairs: p, perRow: perRow, score: score, pitch: pitch, blockW: blockW, blockD: blockD };
+    }
+    if (!best) {
+      var pr = Math.ceil(tanks / (2 * maxPairs));
+      best = { pairs: maxPairs, perRow: pr, pitch: pitch, blockW: maxPairs * pitch - aisle, blockD: pr * tankPitch, overflow: pr > maxPerRow };
+    }
+    best.gap = gap; best.aisle = aisle; best.tankPitch = tankPitch;
+    return best;
   }
 
   function gallery(b, o, tag, x0, x1, z0, z1) {
     var H_ = o.wallH;
     // Fan-wall units line the hall side of the gallery, blowing into the hall.
     var unitW = 2.4;
-    var n = Math.max(1, Math.floor((x1 - x0 - 6) / (unitW + 0.4)));
+    var n = o.cooling === "crah" ? 0 : Math.max(1, Math.floor((x1 - x0 - 6) / (unitW + 0.4)));
+    if (o.fl > 0) b.box("access_floor", (x0 + x1) / 2, o.fl - 0.02, (z0 + z1) / 2, x1 - x0, 0.04, z1 - z0, {});
     for (var i = 0; i < n; i++) {
       var ux = x0 + 4.5 + i * (unitW + 0.4) + unitW / 2;
       if (ux + unitW / 2 > x1 - 1) break;
@@ -508,8 +709,8 @@
     fixturesAlong(b, x0 + 2, x1 - 2, (z0 + z1) / 2 - 1, H_ - 0.7, 6, "x");
     b.sign("MECH GALLERY " + tag, x0 + 3, 3.4, z1 - 0.15, 2, 4);
     b.zone({ id: tag, name: "Mechanical gallery " + tag, kind: "gallery", building: o.tag, x0: x0, z0: z0, x1: x1, z1: z1,
-      facts: [["Fan-wall units", String(n)], ["Heat rejection", o.dry ? "Dry coolers" : "Cooling towers"]] });
-    b.spawn(tag, "Mechanical gallery " + tag, x0 + 1.6, (z0 + z1) / 2 - 1.5, -Math.PI / 2);
+      facts: [o.cooling === "crah" ? ["Air handling", "CRAH units in the data hall"] : ["Fan-wall units", String(n)], ["Heat rejection", o.dry ? "Dry coolers" : "Cooling towers"]] });
+    b.spawn(tag, "Mechanical gallery " + tag, x0 + 1.6, (z0 + z1) / 2 - 1.5, -Math.PI / 2, o.fl > 0 ? 1.7 + o.fl : undefined);
   }
 
   // UPS modules, their battery cabinets and the LV switchgear lineup, in rows
@@ -587,11 +788,30 @@
     CONVENTIONS: CONVENTIONS,
     TYPES: TYPES,
     register: function (type, builder) { TYPES[type] = builder; },
-    build: function (feas, type) {
+    LAYOUTS: LAYOUTS,
+    // opts: { floor: "slab" | "raised", cooling: "fanwall" | "crah" | "immersion" }.
+    build: function (feas, type, opts) {
       var t = type || "data_center";
       var fn = TYPES[t];
       if (!fn) throw new Error("no walkthrough builder for building type " + t);
-      return fn(feas);
+      return fn(feas, opts);
+    },
+    // Height of the walking surface under (x, z): the slab, an access floor, or a ramp.
+    groundAt: function (model, x, z) {
+      var y = 0, i, f;
+      var fl = model.floors || [], rp = model.ramps || [];
+      for (i = 0; i < fl.length; i++) {
+        f = fl[i];
+        if (x >= f.x0 && x <= f.x1 && z >= f.z0 && z <= f.z1 && f.y > y) y = f.y;
+      }
+      for (i = 0; i < rp.length; i++) {
+        f = rp[i];
+        if (x >= f.x0 && x <= f.x1 && z >= f.z0 && z <= f.z1) {
+          var ry = f.y0 + (f.y1 - f.y0) * (x - f.x0) / (f.x1 - f.x0);
+          if (ry > y) y = ry;
+        }
+      }
+      return y;
     },
     // Which zone a point falls in, smallest first, so a room wins over the site.
     zoneAt: function (model, x, z) {

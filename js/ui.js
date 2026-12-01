@@ -246,7 +246,7 @@
   // js/walk.js is an ES module with three.js behind it, so it loads only when
   // someone opens this view. It reads the evaluated Scenario and computes nothing.
 
-  var walk = { handle: null, pose: null, quality: null, loading: false };
+  var walk = { handle: null, pose: null, quality: null, layout: null, loading: false };
 
   function walkthrough() {
     var c = feas.d;
@@ -275,7 +275,10 @@
       walk.handle = mod.mountWalk(host, f, H, {
         pose: walk.pose,
         quality: walk.quality,
-        onQuality: function (q) { walk.quality = q; }
+        onQuality: function (q) { walk.quality = q; },
+        layout: walk.layout,
+        // Floor and cooling change the building, so the view is rebuilt in place.
+        onLayout: function (l) { walk.layout = l; mountWalkView(); }
       });
       window.HACD_WALK = walk.handle;
     }).catch(function (err) {

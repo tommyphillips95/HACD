@@ -314,6 +314,96 @@ function makeTextures(H) {
     x.filter = "blur(10px)"; x.fillStyle = "rgba(0,0,0,0.8)"; x.fillRect(24, 24, 80, 80);
     T.shadowSoft = tex(c); T.shadowSoft.wrapS = T.shadowSoft.wrapT = THREE.ClampToEdgeWrapping;
   }
+  // Access-floor tile: anti-static laminate, one 600 mm tile per texture
+  // repeat, with the dark joint and a faint edge trim.
+  {
+    const c = canvas(256, 256), x = c.getContext("2d"), r = R(51);
+    noise(x, 256, 256, r, "#c9ccca", 14, 0.35);
+    for (let i = 0; i < 260; i++) { x.fillStyle = `rgba(90,96,100,${0.05 + r() * 0.08})`; x.fillRect(r() * 256, r() * 256, 2 + r() * 5, 1 + r() * 3); }
+    x.strokeStyle = "rgba(255,255,255,0.35)"; x.lineWidth = 2; x.strokeRect(4, 4, 248, 248);
+    x.strokeStyle = "#4a4f53"; x.lineWidth = 3; x.strokeRect(0.5, 0.5, 255, 255);
+    T.tile = tex(c);
+  }
+  // Perforated supply tile: a grid of round holes onto the dark plenum.
+  {
+    const c = canvas(256, 256), x = c.getContext("2d"), r = R(52);
+    noise(x, 256, 256, r, "#b8bcbd", 10, 0.3);
+    for (let i = 0; i < 12; i++) for (let j = 0; j < 12; j++) {
+      x.fillStyle = "#15181b"; x.beginPath(); x.arc(22 + i * 19.3, 22 + j * 19.3, 6.2, 0, 7); x.fill();
+    }
+    x.strokeStyle = "#4a4f53"; x.lineWidth = 3; x.strokeRect(0.5, 0.5, 255, 255);
+    T.perf = tex(c);
+  }
+  // Diamond tread plate for the ramp and landing edges.
+  {
+    const c = canvas(128, 128), x = c.getContext("2d"), r = R(53);
+    noise(x, 128, 128, r, "#7d8286", 18, 0.4);
+    for (let i = 0; i < 8; i++) for (let j = 0; j < 8; j++) {
+      x.save(); x.translate(8 + i * 16 + (j % 2) * 8, 8 + j * 16); x.rotate(j % 2 ? 0.8 : -0.8);
+      x.fillStyle = "rgba(255,255,255,0.28)"; x.fillRect(-6, -1.5, 12, 3); x.fillStyle = "rgba(0,0,0,0.3)"; x.fillRect(-6, 1.5, 12, 1.2); x.restore();
+    }
+    T.diamond = tex(c);
+  }
+  // CRAH front: three hinged panels, a controller screen and a status lamp.
+  {
+    const w = 320, h = 256;
+    const c = canvas(w, h), x = c.getContext("2d"), r = R(54);
+    const e = canvas(w, h), ex = e.getContext("2d");
+    noise(x, w, h, r, "#d8dbd9", 8, 0.3);
+    ex.fillStyle = "#000"; ex.fillRect(0, 0, w, h);
+    for (let i = 0; i < 3; i++) {
+      const dx = 6 + i * 103;
+      x.strokeStyle = "rgba(40,45,48,0.75)"; x.lineWidth = 2; x.strokeRect(dx, 6, 99, h - 22);
+      x.fillStyle = "#4a4f53"; x.fillRect(dx + 86, h / 2 - 14, 4, 28);
+      for (let y = h - 70; y < h - 22; y += 6) { x.fillStyle = "rgba(0,0,0,0.35)"; x.fillRect(dx + 10, y, 79, 2); }
+    }
+    x.fillStyle = "#16181a"; x.fillRect(26, 34, 62, 40);
+    const g = ex.createLinearGradient(28, 36, 86, 72); g.addColorStop(0, "#0f8a6a"); g.addColorStop(1, "#3be0b0");
+    ex.fillStyle = g; ex.fillRect(28, 36, 58, 36);
+    ex.fillStyle = "#eafff6"; for (let i = 0; i < 4; i++) ex.fillRect(34, 42 + i * 7, 18 + r() * 26, 2);
+    ex.fillStyle = "#34c759"; ex.fillRect(100, 40, 7, 7);
+    x.fillStyle = "#1f5fb8"; x.fillRect(6, h - 14, w - 12, 6);
+    T.crah = tex(c); T.crahE = tex(e);
+  }
+  // Immersion tank front: white steel skin, a sight glass onto the coolant,
+  // a controller and the tank's service band.
+  {
+    const w = 512, h = 256;
+    const c = canvas(w, h), x = c.getContext("2d"), r = R(55);
+    const e = canvas(w, h), ex = e.getContext("2d");
+    noise(x, w, h, r, "#e4e6e4", 8, 0.3);
+    ex.fillStyle = "#000"; ex.fillRect(0, 0, w, h);
+    x.fillStyle = "#2b3b4a"; x.fillRect(0, 14, w, 16);
+    x.strokeStyle = "rgba(40,45,48,0.6)"; x.lineWidth = 2; x.strokeRect(4, 36, w - 8, h - 44);
+    x.fillStyle = "#1a2229"; x.fillRect(36, 70, 26, 150);
+    const sg = x.createLinearGradient(0, 90, 0, 216); sg.addColorStop(0, "#9fd3d6"); sg.addColorStop(1, "#4f9aa3");
+    x.fillStyle = sg; x.fillRect(40, 92, 18, 124);
+    x.fillStyle = "#16181a"; x.fillRect(w - 110, 56, 70, 44);
+    const g = ex.createLinearGradient(w - 108, 58, w - 42, 98); g.addColorStop(0, "#1b6fd8"); g.addColorStop(1, "#47c4ff");
+    ex.fillStyle = g; ex.fillRect(w - 106, 60, 62, 36);
+    ex.fillStyle = "#e8fff2"; for (let i = 0; i < 4; i++) ex.fillRect(w - 100, 66 + i * 7, 16 + r() * 30, 2);
+    ex.fillStyle = "#34c759"; ex.fillRect(w - 128, 62, 8, 8);
+    T.tank = tex(c); T.tankE = tex(e);
+  }
+  // Servers seen from above in an open tank: lift handles in two colours over
+  // dark chassis tops, one per server slot.
+  {
+    // Slots run along the texture's v, which is the tank's length on its lid.
+    const c = canvas(64, 256), x = c.getContext("2d"), r = R(56);
+    x.fillStyle = "#14171a"; x.fillRect(0, 0, 64, 256);
+    for (let i = 0; i < 32; i++) {
+      x.fillStyle = r() < 0.12 ? "#0b0c0e" : "#2a2e33"; x.fillRect(4, i * 8 + 1, 56, 6);
+      x.fillStyle = i % 2 ? "#d9b61c" : "#2f86d6"; x.fillRect(28, i * 8 + 2, 8, 4);
+    }
+    T.blades = tex(c); T.blades.wrapS = T.blades.wrapT = THREE.ClampToEdgeWrapping;
+  }
+  // Return-air grille on a CRAH roof: tight louvres.
+  {
+    const c = canvas(64, 64), x = c.getContext("2d");
+    x.fillStyle = "#2a2e32"; x.fillRect(0, 0, 64, 64);
+    for (let i = 0; i < 64; i += 4) { x.fillStyle = "#8d9397"; x.fillRect(0, i, 64, 2); }
+    T.grille = tex(c);
+  }
   return T;
 }
 
@@ -374,6 +464,20 @@ function makeMaterials(T, blinkUniform) {
   std("cable_x", { map: T.cableH, roughness: 0.65, metalness: 0 }, "world", 0.064);
   std("ladder_z", { map: T.ladderZ, alphaTest: 0.5, roughness: 0.35, metalness: 0.9, side: THREE.DoubleSide }, "world", 0.3);
   std("ladder_x", { map: T.ladderX, alphaTest: 0.5, roughness: 0.35, metalness: 0.9, side: THREE.DoubleSide }, "world", 0.3);
+  // Access floor, CRAHs and immersion tanks.
+  std("tile", { map: T.tile, roughness: 0.42, metalness: 0, envMapIntensity: 0.8 }, "world", 0.6);
+  std("tile_unit", { map: T.tile, roughness: 0.42, metalness: 0 }, "unit");
+  std("perf", { map: T.perf, roughness: 0.38, metalness: 0.6 }, "world", 0.6);
+  std("diamond", { map: T.diamond, roughness: 0.4, metalness: 0.85, roughnessMap: T.rough }, "world", 0.5);
+  std("crah", { map: T.crah, emissiveMap: T.crahE, emissive: 0xffffff, emissiveIntensity: 1.3, roughness: 0.45, metalness: 0.4 }, "unit");
+  std("crah_side", { color: 0xd8dbd9, roughness: 0.45, metalness: 0.4, roughnessMap: T.rough }, "world", 1);
+  std("grille", { map: T.grille, roughness: 0.5, metalness: 0.6 }, "world", 0.25);
+  std("tank", { map: T.tank, emissiveMap: T.tankE, emissive: 0xffffff, emissiveIntensity: 1.2, roughness: 0.35, metalness: 0.3 }, "unit");
+  std("tank_side", { color: 0xe4e6e4, roughness: 0.35, metalness: 0.3, roughnessMap: T.rough }, "world", 1);
+  std("tank_lid", { color: 0x3a4652, roughness: 0.25, metalness: 0.7 }, "world", 1);
+  std("blades", { map: T.blades, roughness: 0.5, metalness: 0.5 }, "unit");
+  std("fluid", { color: 0x9fd8d2, roughness: 0.02, metalness: 0, transparent: true, opacity: 0.38, depthWrite: false, envMapIntensity: 2 }, "world", 1);
+  std("screen", { color: 0x000000, emissive: 0x3fbfff, emissiveIntensity: 2.2, roughness: 0.2 }, "world", 1);
   const decal = (key, map) => {
     const m = new THREE.MeshBasicMaterial({ map, color: 0x000000, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
     m.userData = { uv: "unit", scale: 1, envBase: 0 };
@@ -446,7 +550,22 @@ const KIND = {
   dry_cooler:  { m: ["coil", "coil", "steel", "steel", "coil", "coil"], cast: true },
   mv_xfmr:     { m: ["fins"], cast: true, receive: true },
   gantry:      { m: ["galv"], cast: true },
-  control_bldg:{ m: ["cladding", "cladding", "roof", "roof", "cladding", "cladding"], cast: true }
+  control_bldg:{ m: ["cladding", "cladding", "roof", "roof", "cladding", "cladding"], cast: true },
+  // Hall layout options: access floor, CRAHs, immersion tanks.
+  access_floor:{ m: ["tile"], receive: true },
+  perf_tile:   { m: ["perf"], receive: true },
+  access_tile: { m: ["tile_unit"], cast: true },
+  pedestal:    { m: ["galv"] },
+  stringer:    { m: ["galv"] },
+  underfloor_tray: { m: ["galv"] },
+  landing:     { m: ["diamond", "diamond", "tile", "diamond", "diamond", "diamond"], receive: true },
+  guard:       { skip: true },  // collider; rails drawn from model.ramps
+  tile_guard:  { skip: true },  // collider round the open tile
+  safety_post: { m: ["paint_yellow"], cast: true },
+  crah:        { m: ["crah_side", "crah_side", "grille", "crah_side", "crah", "crah_side"], cast: true, receive: true },
+  tank:        { m: ["tank_side", "tank_side", "tank_lid", "tank_side", "tank", "tank_side"], cast: true, receive: true },
+  hoist_beam:  { m: ["steel"], cast: true },
+  hoist:       { m: ["paint_yellow"], cast: true }
 };
 
 // ---- geometry: merge every box of a kind into one mesh -------------------------
@@ -582,11 +701,76 @@ const LABEL = {
   rack: "Server cabinet", swgr: "LV switchgear section", mv_gear: "MV switchgear section", ups: "UPS module", battery: "Battery cabinet", pdu: "Row PDU / RPP",
   cdu: "Coolant distribution unit", fanwall: "Fan-wall unit", genset: "Standby generator", unit_xfmr: "Unit substation transformer",
   mv_xfmr: "MV power transformer", tower: "Cooling tower cell", dry_cooler: "Dry cooler", column: "Structural column",
-  wall: "Partition", wall_ext: "Exterior wall", containment_door: "Hot aisle containment door", control_bldg: "Substation control building", fence: "Fence"
+  wall: "Partition", wall_ext: "Exterior wall", containment_door: "Hot aisle containment door", control_bldg: "Substation control building", fence: "Fence",
+  crah: "CRAH unit (chilled water)", tank: "Immersion tank", guard: "Guard rail", tile_guard: "Open floor tile, fenced off"
 };
 
+// Ramps up to the access floor: a tread-plate wedge per ramp, and guard rails
+// (posts, a mid rail and a top rail) along the landing and the ramp's open side.
+function rampGeometry(model, groundAt) {
+  const pos = [], uv = [];
+  const quad = (a, b, c, d, s) => {
+    for (const p of [a, b, c, a, c, d]) { pos.push(...p); uv.push(p[0] / s, p[2] / s); }
+  };
+  const tri = (a, b, c, s) => { for (const p of [a, b, c]) { pos.push(...p); uv.push(p[0] / s, p[1] / s); } };
+  for (const r of model.ramps || []) {
+    const { x0, x1, z0, z1, y0, y1 } = r;
+    quad([x0, y0, z0], [x0, y0, z1], [x1, y1, z1], [x1, y1, z0], 0.5);
+    tri([x0, 0, z1], [x1, y1, z1], [x0, y0, z1], 0.5);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
+  g.computeVertexNormals();
+  return g;
+}
+
+function railGeometry(model, groundAt) {
+  const parts = [];
+  const seg = (ax, ay, az, bx, by, bz, t) => {
+    const dx = bx - ax, dy = by - ay, dz = bz - az, len = Math.hypot(dx, dy, dz);
+    const g = new THREE.BoxGeometry(len, t, t);
+    const m = new THREE.Matrix4();
+    const dir = new THREE.Vector3(dx, dy, dz).normalize();
+    m.makeRotationFromQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(1, 0, 0), dir));
+    m.setPosition((ax + bx) / 2, (ay + by) / 2, (az + bz) / 2);
+    g.applyMatrix4(m);
+    parts.push(g);
+  };
+  const post = (x, z, top) => { const g = new THREE.BoxGeometry(0.045, top, 0.045); g.translate(x, top / 2, z); parts.push(g); };
+  for (const r of model.ramps || []) {
+    const zr = r.z1 + 0.03, lx = r.landing, end = r.x1 - 0.6;
+    const yAt = (x) => groundAt(model, x, r.z1 - 0.05);
+    // Landing's open end, across the band.
+    for (const k of [1.07, 0.55]) seg(lx - 0.03, r.y0 + k, r.z0, lx - 0.03, r.y0 + k, zr, 0.045);
+    post(lx - 0.03, r.z0 + 0.05, r.y0 + 1.07); post(lx - 0.03, zr, r.y0 + 1.07);
+    // Along the corridor side: flat over the landing, then down the ramp.
+    for (const k of [1.07, 0.55]) {
+      seg(lx - 0.03, r.y0 + k, zr, r.x0, r.y0 + k, zr, 0.045);
+      seg(r.x0, r.y0 + k, zr, end, yAt(end) + k, zr, 0.045);
+    }
+    for (let x = r.x0; x <= end + 1e-6; x += (end - r.x0) / Math.max(1, Math.round((end - r.x0) / 1.4))) post(x, zr, yAt(x) + 1.07);
+    post(lx + 1.5, zr, r.y0 + 1.07);
+  }
+  if (!parts.length) return null;
+  // Merge by hand: positions, normals, uvs, indices.
+  let n = 0;
+  const P = [], N = [], U = [], I = [];
+  for (const g of parts) {
+    const gi = g.toNonIndexed();
+    P.push(...gi.attributes.position.array); N.push(...gi.attributes.normal.array); U.push(...gi.attributes.uv.array);
+    n += gi.attributes.position.count; g.dispose(); gi.dispose();
+  }
+  const out = new THREE.BufferGeometry();
+  out.setAttribute("position", new THREE.Float32BufferAttribute(P, 3));
+  out.setAttribute("normal", new THREE.Float32BufferAttribute(N, 3));
+  out.setAttribute("uv", new THREE.Float32BufferAttribute(U, 2));
+  return out;
+}
+
 export function mountWalk(host, feas, H, opts = {}) {
-  const model = H.WALK.build(feas);
+  const model = H.WALK.build(feas, null, opts.layout);
+  const groundAt = (x, z) => H.WALK.groundAt(model, x, z);
   const coarse = window.matchMedia && window.matchMedia("(pointer: coarse)").matches;
   const QS = H.WALK.QUALITY;
   // mode is what the person picked ("auto" or a preset); quality is the preset in force.
@@ -685,6 +869,15 @@ export function mountWalk(host, feas, H, opts = {}) {
     scene.add(mesh); detailMeshes.push(mesh);
   }
 
+  // Ramps and their guard rails, where the halls have an access floor.
+  if ((model.ramps || []).length) {
+    const ramp = new THREE.Mesh(rampGeometry(model, H.WALK.groundAt), M.diamond);
+    ramp.receiveShadow = true; ramp.name = "ramp";
+    scene.add(ramp); meshes.push(ramp);
+    const rg = railGeometry(model, H.WALK.groundAt);
+    if (rg) { const rails = new THREE.Mesh(rg, M.galv); rails.castShadow = true; rails.name = "rails"; scene.add(rails); meshes.push(rails); }
+  }
+
   // Light fixtures: a pendant linear LED, an aluminium housing over an opal
   // diffuser, instanced so every fixture the model placed costs one draw.
   const tmp = new THREE.Object3D();
@@ -742,6 +935,8 @@ export function mountWalk(host, feas, H, opts = {}) {
     <div class="walk-panel walk-tools">
       <select class="walk-select label" data-w="go" aria-label="Go to">${options}</select>
       <button type="button" class="tool label" data-w="fly">Fly</button>
+      <button type="button" class="tool label" data-w="floor" title="Hall floor: sealed slab or raised access floor.">—</button>
+      <button type="button" class="tool label" data-w="cool" title="Hall cooling: fan wall, CRAH units or immersion tanks.">—</button>
       <button type="button" class="tool label" data-w="quality" title="Render quality. Auto steps down if the frame rate drops.">—</button>
       <span class="walk-fps mono-xs faint" data-w="fps" aria-live="off"></span>
       <button type="button" class="tool label" data-w="full">Full screen</button>
@@ -756,7 +951,7 @@ export function mountWalk(host, feas, H, opts = {}) {
 
   // ---- state & controls -------------------------------------------------------
   const keys = new Set();
-  let yaw = 0, pitch = 0, fly = false, locked = false, running = true;
+  let yaw = 0, pitch = 0, fly = false, locked = false, running = true, gy = 0;
   const pos = new THREE.Vector3();
   const stick = { active: false, id: null, x: 0, y: 0, cx: 0, cy: 0 };
   const look = { id: null, x: 0, y: 0 };
@@ -764,10 +959,16 @@ export function mountWalk(host, feas, H, opts = {}) {
   function goTo(id) {
     const sp = model.spawns.find((s) => s.id === id) || model.spawns.find((s) => s.id === model.start);
     pos.set(sp.x, sp.y, sp.z); yaw = sp.yaw; pitch = sp.pitch || 0; fly = !!sp.fly;
+    gy = groundAt(sp.x, sp.z);
     $("fly").classList.toggle("on", fly);
     $("go").value = sp.id;
   }
-  if (opts.pose && opts.pose.runId === feas.runId) { pos.fromArray(opts.pose.p); yaw = opts.pose.yaw; pitch = opts.pose.pitch; fly = opts.pose.fly; $("go").value = opts.pose.spawn || model.start; }
+  if (opts.pose && opts.pose.runId === feas.runId) {
+    pos.fromArray(opts.pose.p); yaw = opts.pose.yaw; pitch = opts.pose.pitch; fly = opts.pose.fly; $("go").value = opts.pose.spawn || model.start;
+    // A layout change can move the floor or put a unit where you stood.
+    gy = groundAt(pos.x, pos.z);
+    if (!fly) { pos.y = gy + EYE; if (hash.blocked(pos.x, pos.z)) unstick(); }
+  }
   else goTo(opts.spawn || model.start);
 
   const canvasEl = renderer.domElement;
@@ -794,7 +995,7 @@ export function mountWalk(host, feas, H, opts = {}) {
 
   function toggleFly() {
     fly = !fly;
-    if (!fly) { pos.y = EYE; if (hash.blocked(pos.x, pos.z)) unstick(); }
+    if (!fly) { gy = groundAt(pos.x, pos.z); pos.y = gy + EYE; if (hash.blocked(pos.x, pos.z)) unstick(); }
     $("fly").classList.toggle("on", fly);
   }
   // Step out of a wall if a mode change or a branch change dropped us in one.
@@ -812,6 +1013,20 @@ export function mountWalk(host, feas, H, opts = {}) {
     setQuality(mode === "auto" ? autoPick() : mode);
     if (opts.onQuality) opts.onQuality(mode);
   });
+  // Hall layout: floor and cooling. A layout change rebuilds the model, so the
+  // page remounts the view with the new layout and keeps where you stand.
+  const LAY = H.WALK.LAYOUTS, layout = model.layout || { floor: "slab", cooling: "fanwall" };
+  const FLOOR_LABEL = { slab: "Slab floor", raised: "Raised floor" };
+  const COOL_LABEL = { fanwall: "Fan wall", crah: "CRAH units", immersion: "Immersion" };
+  $("floor").textContent = FLOOR_LABEL[layout.floor];
+  $("cool").textContent = COOL_LABEL[layout.cooling];
+  $("floor").disabled = layout.cooling === "immersion";
+  if ($("floor").disabled) $("floor").title = "Immersion tanks sit on the slab.";
+  const relayout = (next) => { if (opts.onLayout) opts.onLayout(Object.assign({}, opts.layout || layout, next)); };
+  $("floor").addEventListener("click", () => relayout({ floor: layout.floor === "raised" ? "slab" : "raised" }));
+  $("cool").addEventListener("click", () => relayout({ cooling: LAY.cooling[(LAY.cooling.indexOf(layout.cooling) + 1) % LAY.cooling.length] }));
+  if (!opts.onLayout) { $("floor").hidden = true; $("cool").hidden = true; }
+
   $("full").addEventListener("click", () => { if (document.fullscreenElement) document.exitFullscreen(); else if (host.requestFullscreen) host.requestFullscreen(); });
 
   // Touch: left third is a joystick, the rest drags the view.
@@ -924,14 +1139,17 @@ export function mountWalk(host, feas, H, opts = {}) {
       const cp = Math.cos(pitch);
       const dx = (fwd.x * cp * mz + right.x * mx) * speed * dt, dz = (fwd.z * cp * mz + right.z * mx) * speed * dt;
       pos.x += dx; pos.z += dz; pos.y += (Math.sin(pitch) * mz + my) * speed * dt;
-      pos.y = Math.max(EYE, Math.min(900, pos.y));
+      pos.y = Math.max(groundAt(pos.x, pos.z) + EYE, Math.min(900, pos.y));
     } else {
       const dx = (fwd.x * mz + right.x * mx) * speed * dt, dz = (fwd.z * mz + right.z * mx) * speed * dt;
       if (!hash.blocked(pos.x + dx, pos.z)) pos.x += dx;
       if (!hash.blocked(pos.x, pos.z + dz)) pos.z += dz;
       // A gentle walking bob.
       const moving = Math.abs(dx) + Math.abs(dz) > 1e-4;
-      pos.y = EYE + (moving ? Math.sin(performance.now() / (keys.has("shift") ? 110 : 170)) * 0.025 : 0);
+      // Follow the floor: the slab, the access floor or a ramp, eased so a
+      // step onto the landing does not jolt the view.
+      gy += (groundAt(pos.x, pos.z) - gy) * Math.min(1, dt * 14);
+      pos.y = gy + EYE + (moving ? Math.sin(performance.now() / (keys.has("shift") ? 110 : 170)) * 0.025 : 0);
     }
     camera.position.copy(pos);
     camera.rotation.set(pitch, yaw, 0);
@@ -1034,6 +1252,8 @@ export function mountWalk(host, feas, H, opts = {}) {
     renderer,
     pose() { return { runId: feas.runId, p: pos.toArray(), yaw, pitch, fly, spawn: $("go").value }; },
     goTo,
+    // Stand at (x, z) on whatever floor is there, looking along yaw and pitch.
+    lookFrom(x, z, yawTo, pitchTo = 0) { fly = false; pos.set(x, 0, z); gy = groundAt(x, z); pos.y = gy + EYE; yaw = yawTo; pitch = pitchTo; },
     // For tests and screenshots: render one frame now.
     renderOnce() { step(0); for (let i = 0; i < 6; i++) updateLights(1); poolT = 0; updateLights(0); hudT = 0; updateHud(0); draw(); },
     setQuality(q) { mode = q; setQuality(q === "auto" ? autoPick() : q); },

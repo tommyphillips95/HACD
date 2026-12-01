@@ -44,7 +44,7 @@ H.A.C.D. — Hyperscale Auto Consultation Designer. A zero-dependency static con
 | `js/model.js` | The Scenario: typed quantities, unit conversion, the rate book, provenance for every input |
 | `js/engine.js` | All calculation — sizing, power, water, cost, schedule, carbon, risk, checks |
 | `js/sheets.js` | The drawing set. Renders from the evaluated Scenario and nothing else |
-| `js/walk-model.js` | The walkthrough's building model, laid out from the evaluated run. Layout conventions live in `H.WALK.CONVENTIONS`, each with tolerance and reason; new building types register in `H.WALK.TYPES` |
+| `js/walk-model.js` | The walkthrough's building model, laid out from the evaluated run. Layout conventions live in `H.WALK.CONVENTIONS`, each with tolerance and reason; new building types register in `H.WALK.TYPES`. Hall layouts (`H.WALK.LAYOUTS`: floor slab or raised, cooling fanwall, crah or immersion) are options to `H.WALK.build(feas, type, layout)`; the default must stay byte-identical, and `tests/walk-layout.test.js` covers every combination (reachable, deterministic, no overlaps, counts from conventions) |
 | `js/walk-detail.js` | Equipment detail for the walkthrough, quality presets and the frame-rate governor. Adds nothing solid and no count; every part hangs off a box the model placed |
 | `js/walk.js` | Renders that model in 3D. Draws what `walk-model.js` and `walk-detail.js` give it; never sizes anything |
 | `js/ui.js` | The console. Reads the Scenario; never computes |
